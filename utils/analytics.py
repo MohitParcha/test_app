@@ -82,22 +82,24 @@ def build_correlation_chart(summary_df: pd.DataFrame) -> Optional[go.Figure]:
             marker_color=colors,
             text=plot_df["Correlation_r"].map(lambda v: f"{v:+.3f}"),
             textposition="outside",
+            cliponaxis=False,
             hovertemplate="<b>%{y}</b><br>Observed Correlation (r): %{x:+.3f}<extra></extra>",
         )
     )
     fig.update_layout(
         title=dict(
-            text="Observed Correlation (r) with Placement (Placed vs Not Placed — Not Causation)",
+            text="Correlation (r) with Placement (Not Causation)",
             font=dict(size=14, color=PALETTE["navy"]),
             x=0.0,
+            xanchor="left",
         ),
-        height=360,
-        margin=dict(l=20, r=30, t=50, b=30),
+        height=370,
+        margin=dict(l=16, r=48, t=54, b=42),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(248,250,252,0.7)",
     )
-    fig.update_xaxes(title="Point-Biserial Correlation (r)", range=[-1.05, 1.05], zeroline=True, zerolinecolor="#94A3B8")
-    fig.update_yaxes(title="", gridcolor="#E2E8F0")
+    fig.update_xaxes(title="Point-Biserial Correlation (r)", range=[-1.15, 1.15], zeroline=True, zerolinecolor="#94A3B8", automargin=True)
+    fig.update_yaxes(title="", gridcolor="#E2E8F0", automargin=True)
     return fig
 
 
@@ -124,15 +126,15 @@ def build_indicator_charts(
         points="outliers",
     )
     box_fig.update_layout(
-        title=dict(text=f"{indicator} Distribution by Placement Status", font=dict(size=14, color=PALETTE["navy"]), x=0.0),
-        height=360,
+        title=dict(text=f"{indicator} by Placement Status", font=dict(size=14, color=PALETTE["navy"]), x=0.0),
+        height=370,
         showlegend=False,
-        margin=dict(l=20, r=20, t=50, b=30),
+        margin=dict(l=16, r=28, t=54, b=40),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(248,250,252,0.7)",
     )
-    box_fig.update_xaxes(title="")
-    box_fig.update_yaxes(title=indicator, gridcolor="#E2E8F0")
+    box_fig.update_xaxes(title="", automargin=True)
+    box_fig.update_yaxes(title=indicator, gridcolor="#E2E8F0", automargin=True)
 
     # 2. Binned / discrete placement rate bar chart
     work["_placed"] = get_placed_mask(work).astype(int)
@@ -170,6 +172,7 @@ def build_indicator_charts(
     )
     rate_fig.update_traces(
         textposition="outside",
+        cliponaxis=False,
         hovertemplate=(
             f"<b>{indicator}: %{{x}}</b><br>"
             "Observed Placement Rate: %{y:.1f}%<br>"
@@ -177,13 +180,13 @@ def build_indicator_charts(
         ),
     )
     rate_fig.update_layout(
-        title=dict(text=f"Observed Placement Rate Across {indicator} Bands", font=dict(size=14, color=PALETTE["navy"]), x=0.0),
-        height=360,
-        margin=dict(l=20, r=20, t=50, b=30),
+        title=dict(text=f"Placement Rate by {indicator} Band", font=dict(size=14, color=PALETTE["navy"]), x=0.0),
+        height=370,
+        margin=dict(l=16, r=28, t=54, b=46),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(248,250,252,0.7)",
     )
-    rate_fig.update_xaxes(title=f"{indicator} Group")
-    rate_fig.update_yaxes(title="Observed Placement Rate (%)", range=[0, 112], gridcolor="#E2E8F0")
+    rate_fig.update_xaxes(title=f"{indicator} Group", automargin=True)
+    rate_fig.update_yaxes(title="Observed Placement Rate (%)", range=[0, 116], gridcolor="#E2E8F0", automargin=True)
 
     return box_fig, rate_fig

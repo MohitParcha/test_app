@@ -167,16 +167,17 @@ def build_what_if_comparison_chart(baseline: Dict[str, Any], simulated: Dict[str
     fig.update_layout(
         title=dict(
             text="Observed Baseline vs. Hypothetical Scenario Estimate",
-            font=dict(size=15, color=PALETTE["navy"]),
+            font=dict(size=14, color=PALETTE["navy"]),
             x=0.0,
+            xanchor="left",
         ),
         barmode="group",
-        height=390,
-        margin=dict(l=20, r=20, t=55, b=30),
+        height=400,
+        margin=dict(l=16, r=28, t=54, b=64),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(248,250,252,0.7)",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
+        legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5),
     )
-    fig.update_yaxes(title="Student / Funnel Count", range=[0, max_y * 1.18], gridcolor="#E2E8F0")
-    fig.update_xaxes(title="")
+    fig.update_yaxes(title="Student / Funnel Count", range=[0, max_y * 1.2], gridcolor="#E2E8F0", automargin=True)
+    fig.update_xaxes(title="", automargin=True)
     return fig

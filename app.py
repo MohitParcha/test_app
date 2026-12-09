@@ -16,8 +16,10 @@ from utils.charts import (
     build_dept_placement_chart,
     build_funnel_conversion_chart,
     build_package_distribution_chart,
+    build_performance_scatter_chart,
     build_stage_conversion_by_dept_chart,
     build_status_distribution_chart,
+    build_yearly_trend_chart,
 )
 from utils.data_loader import (
     SAMPLE_DATA_PATH,
@@ -34,6 +36,7 @@ from utils.metrics import (
     format_int,
     format_lpa,
     format_pct,
+    get_placed_mask,
 )
 from utils.schema import METRIC_GLOSSARY, PALETTE, PERFORMANCE_INDICATORS
 from utils.what_if import (
@@ -57,25 +60,37 @@ def inject_custom_css() -> None:
     st.markdown(
         f"""
         <style>
+            [data-testid="stMainBlockContainer"],
+            .stMainBlockContainer,
             .block-container {{
-                padding-top: 1.5rem;
-                padding-bottom: 2rem;
+                padding-top: 4.25rem !important;
+                padding-bottom: 2.5rem !important;
             }}
             .cpi-header {{
                 border-bottom: 2px solid {PALETTE["border"]};
-                padding-bottom: 0.6rem;
-                margin-bottom: 1.2rem;
+                padding-bottom: 0.7rem;
+                margin-bottom: 1.1rem;
             }}
             .cpi-title {{
-                font-size: 1.75rem;
+                font-size: clamp(1.35rem, 2.2vw, 1.85rem);
                 font-weight: 700;
+                line-height: 1.25;
                 color: {PALETTE["navy"]};
                 margin: 0;
             }}
             .cpi-subtitle {{
-                font-size: 0.95rem;
+                font-size: 0.94rem;
                 color: {PALETTE["muted"]};
-                margin-top: 0.2rem;
+                margin-top: 0.25rem;
+            }}
+            .cohort-bar {{
+                background-color: {PALETTE["light_bg"]};
+                border: 1px solid {PALETTE["border"]};
+                border-radius: 6px;
+                padding: 0.55rem 0.9rem;
+                font-size: 0.86rem;
+                color: #334155;
+                margin-bottom: 1rem;
             }}
             .kpi-card {{
                 background-color: #FFFFFF;
@@ -84,10 +99,15 @@ def inject_custom_css() -> None:
                 border-radius: 6px;
                 padding: 0.9rem 1rem;
                 box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+                min-height: 112px;
                 height: 100%;
+                transition: border-color 0.15s ease;
+            }}
+            .kpi-card:hover {{
+                border-color: {PALETTE["slate_blue"]};
             }}
             .kpi-label {{
-                font-size: 0.78rem;
+                font-size: 0.76rem;
                 font-weight: 600;
                 text-transform: uppercase;
                 letter-spacing: 0.03em;
@@ -95,15 +115,27 @@ def inject_custom_css() -> None:
                 margin-bottom: 0.3rem;
             }}
             .kpi-value {{
-                font-size: 1.55rem;
+                font-size: clamp(1.25rem, 1.8vw, 1.55rem);
                 font-weight: 700;
                 color: {PALETTE["navy"]};
                 line-height: 1.2;
             }}
             .kpi-note {{
-                font-size: 0.76rem;
+                font-size: 0.75rem;
                 color: {PALETTE["muted"]};
                 margin-top: 0.25rem;
+            }}
+            .kpi-delta-pos {{
+                font-size: 0.76rem;
+                font-weight: 600;
+                color: {PALETTE["teal"]};
+                margin-top: 0.2rem;
+            }}
+            .kpi-delta-neg {{
+                font-size: 0.76rem;
+                font-weight: 600;
+                color: {PALETTE["crimson"]};
+                margin-top: 0.2rem;
             }}
             .insight-box {{
                 background-color: {PALETTE["light_bg"]};
@@ -118,14 +150,25 @@ def inject_custom_css() -> None:
     )
 
 
-def render_kpi_card(label: str, value: str, note: str = "") -> None:
-    """Render a consistent KPI card."""
+def render_kpi_card(
+    label: str,
+    value: str,
+    note: str = "",
+    delta_text: str = "",
+    delta_positive: bool = True,
+) -> None:
+    """Render a consistent KPI card with optional comparison delta."""
+    delta_html = ""
+    if delta_text:
+        cls = "kpi-delta-pos" if delta_positive else "kpi-delta-neg"
+        delta_html = f'<div class="{cls}">{delta_text}</div>'
     note_html = f'<div class="kpi-note">{note}</div>' if note else ""
     st.markdown(
         f"""
         <div class="kpi-card">
             <div class="kpi-label">{label}</div>
             <div class="kpi-value">{value}</div>
+            {delta_html}
             {note_html}
         </div>
         """,
@@ -180,20 +223,57 @@ def render_missing_column_notice(required_cols: List[str], df: pd.DataFrame, fea
     return True
 
 
-def render_executive_dashboard(df: pd.DataFrame) -> None:
-    """Render Section 1: Executive Dashboard."""
+def render_executive_dashboard(df: pd.DataFrame, full_df: pd.DataFrame) -> None:
+    """Render Section 1: Executive Dashboard with dynamic cohort comparisons and view switcher."""
     st.subheader("Executive Dashboard")
-    st.caption("High-level placement outcomes and compensation metrics for the currently filtered cohort.")
 
     kpis = calculate_executive_kpis(df)
+    base_kpis = calculate_executive_kpis(full_df)
+    is_filtered = len(df) < len(full_df)
+
+    # Dynamic cohort summary strip
+    cohort_parts = [f"<b>Active Cohort:</b> {len(df):,} of {len(full_df):,} records"]
+    if "Package_LPA" in df.columns:
+        placed_pkgs = df.loc[get_placed_mask(df), "Package_LPA"].dropna() if "Placement_Status" in df.columns else df["Package_LPA"].dropna()
+        placed_pkgs = placed_pkgs[placed_pkgs > 0]
+        if not placed_pkgs.empty:
+            cohort_parts.append(f"<b>Median Package:</b> ₹{float(placed_pkgs.median()):.2f} LPA")
+    if "Company_Name" in df.columns:
+        recruiter_cnt = int(df["Company_Name"].dropna().nunique())
+        cohort_parts.append(f"<b>Recruiters:</b> {recruiter_cnt}")
+    if is_filtered:
+        cohort_parts.append("<i>Deltas compare filtered slice vs. full dataset</i>")
+
+    st.markdown(f'<div class="cohort-bar">{" &nbsp;•&nbsp; ".join(cohort_parts)}</div>', unsafe_allow_html=True)
+
+    pct_delta_str = ""
+    pct_delta_pos = True
+    if is_filtered and kpis["placement_pct"] is not None and base_kpis["placement_pct"] is not None:
+        diff_pp = kpis["placement_pct"] - base_kpis["placement_pct"]
+        pct_delta_str = f"{diff_pp:+.1f} pp vs full cohort"
+        pct_delta_pos = diff_pp >= 0
+
+    pkg_delta_str = ""
+    pkg_delta_pos = True
+    if is_filtered and kpis["avg_package"] is not None and base_kpis["avg_package"] is not None:
+        diff_pkg = kpis["avg_package"] - base_kpis["avg_package"]
+        pkg_delta_str = f"{diff_pkg:+.2f} LPA vs full cohort"
+        pkg_delta_pos = diff_pkg >= 0
+
+    share_students = (
+        f"{(kpis['total_students'] / base_kpis['total_students'] * 100.0):.1f}% of total cohort"
+        if is_filtered and base_kpis["total_students"] > 0
+        else "Unique students in active view"
+    )
+    offers_note = (
+        f"{(kpis['total_offers'] / kpis['total_placed']):.2f} offers per placed student"
+        if kpis["total_offers"] is not None and kpis["total_placed"] and kpis["total_placed"] > 0
+        else ("Cumulative offers" if kpis["total_offers"] is not None else "Requires Offers_Received")
+    )
 
     c1, c2, c3 = st.columns(3)
     with c1:
-        render_kpi_card(
-            "Total Students",
-            format_int(kpis["total_students"]),
-            "Unique students in filtered view",
-        )
+        render_kpi_card("Total Students", format_int(kpis["total_students"]), share_students)
     with c2:
         render_kpi_card(
             "Total Students Placed",
@@ -205,6 +285,8 @@ def render_executive_dashboard(df: pd.DataFrame) -> None:
             "Placement Percentage",
             format_pct(kpis["placement_pct"]),
             "Placed / Total Students" if kpis["placement_pct"] is not None else "Requires Placement_Status",
+            delta_text=pct_delta_str,
+            delta_positive=pct_delta_pos,
         )
 
     st.markdown("<div style='height:0.65rem'></div>", unsafe_allow_html=True)
@@ -215,6 +297,8 @@ def render_executive_dashboard(df: pd.DataFrame) -> None:
             "Average Package",
             format_lpa(kpis["avg_package"]),
             "Mean LPA across placed students" if kpis["avg_package"] is not None else "No valid positive Package_LPA",
+            delta_text=pkg_delta_str,
+            delta_positive=pkg_delta_pos,
         )
     with c5:
         render_kpi_card(
@@ -226,25 +310,58 @@ def render_executive_dashboard(df: pd.DataFrame) -> None:
         render_kpi_card(
             "Total Offers Received",
             format_int(kpis["total_offers"]),
-            "Cumulative offers (includes multiple offers)" if kpis["total_offers"] is not None else "Requires Offers_Received",
+            offers_note,
         )
 
     st.divider()
 
-    col_left, col_right = st.columns(2)
-    with col_left:
-        fig_dept = build_dept_placement_chart(df)
-        if fig_dept is not None:
-            st.plotly_chart(fig_dept, width="stretch")
-        else:
-            render_missing_column_notice(["Department", "Placement_Status"], df, "Department-Wise Placement Chart")
+    exec_view = st.radio(
+        "Executive Visual Perspective",
+        options=[
+            "Department & Status Overview",
+            "Graduation Year Trend",
+            "Top Recruiters & Compensation",
+        ],
+        horizontal=True,
+    )
 
-    with col_right:
-        fig_status = build_status_distribution_chart(df)
-        if fig_status is not None:
-            st.plotly_chart(fig_status, width="stretch")
+    if exec_view == "Department & Status Overview":
+        col_left, col_right = st.columns(2)
+        with col_left:
+            fig_dept = build_dept_placement_chart(df)
+            if fig_dept is not None:
+                st.plotly_chart(fig_dept, width="stretch")
+            else:
+                render_missing_column_notice(["Department", "Placement_Status"], df, "Department-Wise Placement Chart")
+
+        with col_right:
+            fig_status = build_status_distribution_chart(df)
+            if fig_status is not None:
+                st.plotly_chart(fig_status, width="stretch")
+            else:
+                render_missing_column_notice(["Placement_Status"], df, "Placement Status Distribution")
+
+    elif exec_view == "Graduation Year Trend":
+        fig_trend = build_yearly_trend_chart(df)
+        if fig_trend is not None:
+            st.plotly_chart(fig_trend, width="stretch")
         else:
-            render_missing_column_notice(["Placement_Status"], df, "Placement Status Distribution")
+            render_missing_column_notice(["Graduation_Year", "Placement_Status"], df, "Graduation Year Trend")
+
+    else:
+        col_r1, col_r2 = st.columns(2)
+        with col_r1:
+            fig_top_comp = build_company_recruitment_chart(df, top_n=10)
+            if fig_top_comp is not None:
+                st.plotly_chart(fig_top_comp, width="stretch")
+            else:
+                render_missing_column_notice(["Company_Name"], df, "Top Recruiting Companies")
+        with col_r2:
+            fig_dept_pkg = build_avg_package_by_dept_chart(df, stat="Average")
+            if fig_dept_pkg is not None:
+                st.plotly_chart(fig_dept_pkg, width="stretch")
+            else:
+                render_missing_column_notice(["Department", "Package_LPA"], df, "Average Package by Department")
 
     with st.expander("Metric Definitions & Calculation Methodology"):
         for metric_name, explanation in METRIC_GLOSSARY.items():
@@ -309,6 +426,22 @@ def render_placement_analytics(df: pd.DataFrame) -> None:
                 "Stage Conversion Rates",
             )
 
+    ctrl1, ctrl2 = st.columns(2)
+    with ctrl1:
+        pkg_stat = st.radio(
+            "Department Compensation Stat",
+            options=["Average", "Median"],
+            horizontal=True,
+        )
+    with ctrl2:
+        top_n_companies = st.slider(
+            "Top N Recruiting Companies",
+            min_value=5,
+            max_value=25,
+            value=12,
+            step=1,
+        )
+
     col3, col4 = st.columns(2)
     with col3:
         fig_dept_pct = build_dept_placement_chart(df)
@@ -317,7 +450,7 @@ def render_placement_analytics(df: pd.DataFrame) -> None:
         else:
             render_missing_column_notice(["Department", "Placement_Status"], df, "Department Placement %")
     with col4:
-        fig_dept_pkg = build_avg_package_by_dept_chart(df)
+        fig_dept_pkg = build_avg_package_by_dept_chart(df, stat=pkg_stat)
         if fig_dept_pkg is not None:
             st.plotly_chart(fig_dept_pkg, width="stretch")
         else:
@@ -337,7 +470,7 @@ def render_placement_analytics(df: pd.DataFrame) -> None:
         else:
             render_missing_column_notice(["Placement_Status"], df, "Placement Status Distribution")
 
-    fig_comp = build_company_recruitment_chart(df, top_n=15)
+    fig_comp = build_company_recruitment_chart(df, top_n=top_n_companies)
     if fig_comp is not None:
         st.plotly_chart(fig_comp, width="stretch")
     else:
@@ -413,6 +546,35 @@ def render_student_performance(df: pd.DataFrame) -> None:
             st.plotly_chart(rate_fig, width="stretch")
         else:
             st.info(f"Not enough distinct values to bin placement rates for `{selected_indicator}`.")
+
+    st.divider()
+    st.markdown("#### Two-Metric Scatter Explorer")
+    scatter_candidates = [
+        col
+        for col in [
+            "CGPA",
+            "Aptitude_Score",
+            "Communication_Score",
+            "Training_Hours",
+            "Internship_Count",
+            "Certification_Count",
+            "Package_LPA",
+            "Offers_Received",
+        ]
+        if col in df.columns and df[col].notna().any()
+    ]
+    if len(scatter_candidates) >= 2:
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            x_col = st.selectbox("X-Axis Metric", options=scatter_candidates, index=0, key="perf_scatter_x")
+        with sc2:
+            default_y_idx = 1 if len(scatter_candidates) > 1 else 0
+            y_col = st.selectbox("Y-Axis Metric", options=scatter_candidates, index=default_y_idx, key="perf_scatter_y")
+        fig_scatter = build_performance_scatter_chart(df, x_col, y_col)
+        if fig_scatter is not None:
+            st.plotly_chart(fig_scatter, width="stretch")
+        else:
+            st.info("Not enough valid paired values to render this scatter plot.")
 
 
 def render_what_if_analysis(df: pd.DataFrame) -> None:
@@ -814,7 +976,7 @@ def main() -> None:
         st.stop()
 
     if section == "Executive Dashboard":
-        render_executive_dashboard(filtered_df)
+        render_executive_dashboard(filtered_df, df)
     elif section == "Placement Analytics":
         render_placement_analytics(filtered_df)
     elif section == "Student Performance":
